@@ -1,0 +1,18 @@
+name: Incident Cost Estimator
+version: "1.0"
+description: Calculates downtime SLA credit exposure and saves JSON-ready audit note.
+sandbox_dir: sla_demo
+steps:
+  - id: calc_minutes
+    name: Monthly Error Budget Minutes
+    tool: math.eval
+    params:
+      expression: "30 * 24 * 60 * (1 - 0.999)"
+
+  - id: note
+    name: Write SLA Audit Summary
+    tool: file.write
+    depends_on: [calc_minutes]
+    params:
+      path: "sla_budget.txt"
+      content: "99.9% monthly availability allows {{calc_minutes.result}} downtime minutes."

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "flowforge-agent"
+version = "1.0.0"
+description = "Deterministic DAG AI agent workflow orchestrator with sandboxed tools, retries, approval gates, and SQLite traces."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = ["pyyaml>=6.0", "pydantic>=2.6.0", "fastapi>=0.110.0", "uvicorn>=0.27.0", "httpx>=0.27.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0.0"]
+
+[project.scripts]
+flowforge = "flowforge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

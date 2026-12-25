@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FlowForge Agent — DAG Workflow Orchestrator</title>
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --fg:#e6edf3; --muted:#8b949e; --blue:#58a6ff; --green:#3fb950; --amber:#d29922; --red:#f85149; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--fg); }
+    header { padding:18px 26px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+    main { max-width:1180px; margin:0 auto; padding:22px; display:grid; grid-template-columns:1fr 1.2fr; gap:18px; }
+    @media(max-width:900px){ main{ grid-template-columns:1fr; } }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+    h1 { font-size:1.1rem; margin:0; } h2 { font-size:0.95rem; margin:0 0 10px; }
+    .muted { color:var(--muted); font-size:0.82rem; }
+    button { background:var(--blue); color:#050b14; border:none; border-radius:8px; padding:8px 13px; font-weight:700; cursor:pointer; }
+    button.sec { background:#21262d; color:var(--fg); border:1px solid var(--line); }
+    button.ok { background:var(--green); }
+    .wf-item, .run-item { padding:10px; border:1px solid var(--line); border-radius:9px; margin-bottom:8px; background:#0f141b; display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .badge { padding:3px 8px; border-radius:999px; font-size:0.74rem; font-weight:700; }
+    .completed { background:rgba(63,185,80,.2); color:var(--green); }
+    .awaiting_approval { background:rgba(210,153,34,.2); color:var(--amber); }
+    .failed { background:rgba(248,81,73,.2); color:var(--red); }
+    .trace { border-left:3px solid var(--blue); padding:8px 12px; background:#0f141b; margin-bottom:8px; border-radius:6px; font-size:0.83rem; }
+    pre { margin:6px 0 0; overflow-x:auto; color:#c9d1d9; font-size:0.78rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>FlowForge Agent</h1><div class="muted">Deterministic DAG Workflow Engine · Sandboxed Tools · Approval Gates</div></div>
+    <span class="muted" id="toolsPill">Loading…</span>
+  </header>
+  <main>
+    <section class="card">
+      <h2>Sample Workflows</h2>
+      <div id="wfList"></div>
+      <h2 style="margin-top:18px">Recent Runs</h2>
+      <div id="runsList"></div>
+    </section>
+    <section class="card">
+      <h2>Execution Trace Viewer</h2>
+      <div id="traceView" class="muted">Select or run a workflow to inspect step-by-step execution traces.</div>
+    </section>
+  </main>
+  <script>
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    async function load() {
+      const [h, w, r] = await Promise.all([fetch('/api/health').then(x=>x.json()), fetch('/api/workflows').then(x=>x.json()), fetch('/api/runs').then(x=>x.json())]);
+      document.getElementById('toolsPill').textContent = `${h.tools.length} sandboxed tools · ${h.runs} runs`;
+      document.getElementById('wfList').innerHTML = w.workflows.map((item, idx) => `
+        <div class="wf-item">
+          <div><strong>${esc(item.spec.name)}</strong><div class="muted">${esc(item.spec.description || item.file)}</div></div>
+          <button onclick="runWf(${idx})">Run</button>
+        </div>`).join('') || '<div class="muted">No workflows found.</div>';
+      window._wfs = w.workflows;
+      document.getElementById('runsList').innerHTML = r.runs.map(run => `
+        <div class="run-item">
+          <div><strong>${esc(run.workflow_name)}</strong><div class="muted">${esc(run.run_id)}</div></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <span class="badge ${esc(run.status)}">${esc(run.status)}</span>
+            <button class="sec" onclick="viewRun('${esc(run.run_id)}')">Inspect</button>
+          </div>
+        </div>`).join('') || '<div class="muted">No runs yet.</div>';
+    }
+    async function runWf(idx) {
+      const spec = window._wfs[idx].spec;
+      const res = await fetch('/api/runs', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ workflow: spec, inputs: { topic: 'Release Readiness' } }) });
+      const data = await res.json();
+      renderTrace(data);
+      load();
+    }
+    async function viewRun(id) {
+      const data = await fetch(`/api/runs/${encodeURIComponent(id)}`).then(x=>x.json());
+      renderTrace(data);
+    }
+    async function approve(runId, stepId) {
+      const data = await fetch(`/api/runs/${encodeURIComponent(runId)}/approve`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ step_id: stepId }) }).then(x=>x.json());
+      renderTrace(data);
+      load();
+    }
+    function renderTrace(run) {
+      const approveBtn = run.status === 'awaiting_approval'
+        ? (() => { const paused = [...run.traces].reverse().find(t => t.status === 'awaiting_approval'); return paused ? `<button class="ok" onclick="approve('${esc(run.run_id)}','${esc(paused.step_id)}')">Approve '${esc(paused.step_id)}' &amp; Resume</button>` : ''; })()
+        : '';
+      document.getElementById('traceView').innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <div><strong>${esc(run.workflow_name)}</strong> <span class="badge ${esc(run.status)}">${esc(run.status)}</span></div>
+          ${approveBtn}
+        </div>
+        ${run.traces.map(t => `
+          <div class="trace">
+            <div><strong>${esc(t.step_id)}</strong> · <code>${esc(t.tool)}</code> · ${esc(t.status)} · ${t.duration_ms.toFixed(1)} ms (attempt ${t.attempts})</div>
+            ${t.error ? `<div style="color:var(--red)">${esc(t.error)}</div>` : ''}
+            ${t.output ? `<pre>${esc(JSON.stringify(t.output, null, 2))}</pre>` : ''}
+          </div>`).join('')}`;
+    }
+    load();
+  </script>
+</body>
+</html>

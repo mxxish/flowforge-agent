@@ -1,0 +1,43 @@
+name: Release Readiness Brief
+version: "1.0"
+description: Computes SLA risk score, synthesizes release brief, requires approval, then writes artifact.
+sandbox_dir: release_demo
+steps:
+  - id: risk_score
+    name: Compute Risk Budget
+    tool: math.eval
+    params:
+      expression: "(12 + 8) * 1.5 / 2"
+
+  - id: draft_brief
+    name: Draft Release Brief
+    tool: llm.prompt
+    depends_on: [risk_score]
+    params:
+      prompt: "Create a concise go/no-go brief for {{inputs.topic}} with computed risk score {{risk_score.result}}."
+
+  - id: format_bullets
+    name: Bullet Summary
+    tool: text.transform
+    depends_on: [draft_brief]
+    params:
+      operation: summary
+      text: "{{draft_brief.output}}"
+      max_sentences: 2
+
+  - id: publish_report
+    name: Save Approved Report
+    tool: file.write
+    depends_on: [format_bullets]
+    requires_approval: true
+    params:
+      path: "reports/release_brief.md"
+      content: "# Release Brief\n\nRisk Score: {{risk_score.result}}\n\n{{format_bullets.output}}\n"
+
+  - id: notify_team
+    name: Log Notification
+    tool: notify.log
+    depends_on: [publish_report]
+    params:
+      channel: release-ops
+      message: "Published brief with risk={{risk_score.result}}"
